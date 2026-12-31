@@ -23,7 +23,7 @@ permissions:
 env: 
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
   MACHINES: "gaeac6 gaeac7 hercules nimbus orion ursa wcoss2"
-  BASE_URL: https://api.github.com/repos/ufs-community/ufs-weather-model
+  BASE_URL: ${{ github.api_url }}/repos/${{ github.repository }}
   PR_NUM: ${{ github.event.number }}
 
 jobs:
@@ -64,6 +64,7 @@ jobs:
         with: 
           name: data
           path: ${{ github.workspace }}/data
+          if-no-files-found: error
   wiki-push:
     runs-on: ubuntu-latest
     needs: get-data
