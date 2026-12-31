@@ -109,13 +109,17 @@ class HTMLBuilder(Manager):
       Returns:
          pandas.DataFrame: One row indexed by ``"Platform Total (Passing):"``,
          with formatted pass percentages for each machine and an empty
-         ``"Passing"`` cell.
+         ``"Passing"`` cell. Machines without results are marked ``"N/A"``.
       """
 
       # Counts for passing tests
-      passing_tests_by_machine = round((data.eq('✅').sum(axis=0)/data.ne('N/A').sum(axis=0) * 100),1).astype(str)
+      test_counts = data.ne('N/A').sum(axis=0)
+      passing_tests_by_machine = round((data.eq('✅').sum(axis=0)/test_counts.where(test_counts > 0) * 100),1).astype(str)
       for machine in passing_tests_by_machine.index:
-         passing_tests_by_machine[machine] = f"**{machine.upper()}:** " + passing_tests_by_machine[machine] + "% passing"
+         if test_counts[machine] == 0:
+            passing_tests_by_machine[machine] = f"**{machine.upper()}:** N/A"
+         else:
+            passing_tests_by_machine[machine] = f"**{machine.upper()}:** " + passing_tests_by_machine[machine] + "% passing"
       passing_tests_by_machine.name = 'Platform Total (Passing):'
       # Set bottom right corner to empty string
       passing_tests_by_machine.loc['Passing'] = ''

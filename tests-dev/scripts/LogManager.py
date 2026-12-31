@@ -1,4 +1,5 @@
 import os
+import logging
 from .Manager import *
 from .Log import *
 from .HistoricalLogManager import *
@@ -78,6 +79,9 @@ class LogManager(Manager):
       Returns:
          None. Populates current PR values and runtime/memory results mappings by
          machine; each results mapping is ``{machine: {test_name: result}}``.
+
+      Raises:
+         RuntimeError: No current PR measurements are available on any machine.
       """
 
       for machine in self.machines:
@@ -92,6 +96,14 @@ class LogManager(Manager):
          # Compare current results to historical values and save results (pass/warn/fail)
          self.runtime_results_by_machine[machine] = log.get_runtime_results()
          self.mem_results_by_machine[machine] = log.get_mem_results()
+
+      if not any(self.current_pr_runtime_data.values()) and not any(self.current_pr_mem_data.values()):
+         message = (
+            f"No current PR data found at commit {self.pr_head_commit} "
+            f"for configured machines: {', '.join(self.machines)}."
+         )
+         logging.error(message)
+         raise RuntimeError(message)
 
    def manage_historical_data(self,log):
       """Populate the Log data with cached data and statistics on runtime/memory.

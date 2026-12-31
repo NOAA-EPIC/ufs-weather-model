@@ -14,6 +14,10 @@ def get_data():
 
    Returns:
       int: Zero after the manager has processed and saved data.
+
+   Raises:
+      RuntimeError: No current PR measurements were collected. No result files
+         are saved, and the command exits unsuccessfully.
    """
 
    log_manager = LogManager()

@@ -25,6 +25,7 @@ class Log():
       self.current_pr_runtime_data = {}
       self.current_pr_mem_data = {}
       self.text_per_log = {}
+      self._missing_log_commits = set()
       # Runtime/memory data for each repo commit in self.repo_commits
       self.historical_runtime_data = {}
       self.historical_mem_data = {}
@@ -53,48 +54,60 @@ class Log():
 
    def _fetch_log_text(self, list_of_commits): 
       """For each commit of a log, extract the log text. Store in a dictionary w/hash as key.
+      Issue a warning and skip commits whose logs return HTTP 404.
+
       Args:
          list_of_commits (list[str]): Commit hashes to fetch; pass even a single PR-head commit 
             as a one-item list.
 
       Returns:
          None. Stores raw log text in ``text_per_log`` keyed by commit hash.
+
+      Raises:
+         requests.HTTPError: A request fails with an HTTP error other than 404.
       """
-      try:
-         api_call = APICall(f"contents/tests/logs/RegressionTests_{self.machine}.log")
-         for item_num in range(len(list_of_commits)): 
-            url = api_call.url + (f"?ref={list_of_commits[item_num]}") #Could use a path join?
-            r = requests.get(url, headers=api_call.header)
-            if r.status_code != 200:
-               logging.error(f"{r.status_code} - Commit {list_of_commits[item_num]} does not exist for this log. API call: {api_call.url}.")
-               list_of_commits[item_num] = None
-               sys.exit()
-            else:
-               self.text_per_log[list_of_commits[item_num]] = r.text
-            
-      except:
+      if not list_of_commits:
          logging.error("An appropriate commit(s) was not provided.")
-         sys.exit()
+         sys.exit(1)
+
+      api_call = APICall(f"contents/tests/logs/RegressionTests_{self.machine}.log")
+      for commit in list_of_commits:
+         url = f"{api_call.url}?ref={commit}"
+         response = requests.get(url, headers=api_call.header)
+         if response.status_code == 404:
+            logging.warning(
+               f"Skipping unavailable log for {self.machine} at commit {commit} "
+               f"(HTTP 404). API call: {api_call.url}."
+            )
+            self._missing_log_commits.add(commit)
+            continue
+         if response.status_code != 200:
+            logging.error(
+               f"Cannot fetch log for {self.machine} at commit {commit} "
+               f"(HTTP {response.status_code}). API call: {url}."
+            )
+         response.raise_for_status()
+         self.text_per_log[commit] = response.text
+         self._missing_log_commits.discard(commit)
 
    def get_log_text(self, list_of_commits):
-      """Fetch requested log text when needed and return loaded log contents.
+      """Fetch uncached logs once, excluding commits already reported missing.
 
       Args:
          list_of_commits (list[str]): Commit hashes to fetch.
 
       Returns:
-         dict[str, str]: Mapping from commit hash to raw regression test log text.
+         dict[str, str]: Dict of raw regression test log texts by commit hash.
       """
-      try:
-         if list_of_commits == [self.pr_head_commit] and self.pr_head_commit[0] not in self.text_per_log:
-            self._fetch_log_text(list_of_commits)
-         if list_of_commits == self.repo_commits and self.repo_commits[0] not in self.text_per_log:
-            self._fetch_log_text(list_of_commits)
-         if not self.text_per_log:
-            sys.exit(f"No log text has been fetched. Please check the provided commit(s): {list_of_commits}.")
-         return self.text_per_log
-      except:
+      if not list_of_commits:
          self._fetch_log_text(list_of_commits)
+      commits_to_fetch = [
+         commit for commit in list_of_commits
+         if commit not in self.text_per_log and commit not in self._missing_log_commits
+      ]
+      if commits_to_fetch:
+         self._fetch_log_text(commits_to_fetch)
+      return self.text_per_log
 
    def _get_instance_test_data(self, log_text):
       """For each instance of a log at a given commit, extract runtime and memory data from the log text.
@@ -127,15 +140,17 @@ class Log():
 
       Returns:
          dict[str, list[int]]: ``{test_name: [runtime_minutes, memory_megabytes]}``.
+         Empty when the PR log is unavailable (HTTP 404), with a warning logged.
+
+      Raises:
+         requests.HTTPError: A request fails with an HTTP error other than 404.
       """
 
-      try: 
-         self.get_log_text([self.pr_head_commit]) # get/fetch_log_text expects a LIST of commit(s)
-         self.current_pr_log_data = self._get_instance_test_data(self.text_per_log[self.pr_head_commit])
-         return self.current_pr_log_data
-      except:
-         logging.error("Cannot fetch current PR data.")
-         sys.exit()
+      self.get_log_text([self.pr_head_commit])
+      if self.pr_head_commit in self._missing_log_commits:
+         return {}
+      self.current_pr_log_data = self._get_instance_test_data(self.text_per_log[self.pr_head_commit])
+      return self.current_pr_log_data
 
    # Could change current_pr_log_data to pandas DataFrame to access by column
    def get_current_pr_runtime_data(self):
